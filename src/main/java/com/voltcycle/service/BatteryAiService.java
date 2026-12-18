@@ -7,6 +7,7 @@ import com.voltcycle.model.BatteryType;
 import com.voltcycle.model.HazardLevel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -28,17 +29,25 @@ public class BatteryAiService {
     private static final Logger log = LoggerFactory.getLogger(BatteryAiService.class);
     private static final String HIGH_RISK_ADVICE = "DO NOT crush or puncture; isolate in a non-flammable container away from heat. Avoid direct contact and contact the collection team for safe handling.";
     private static final String SAFE_ADVICE = "Tape exposed terminals, keep batteries cool and dry, and take them to an authorized collection facility. Never place batteries in household waste.";
-    private static final String GEMINI_URL_TEMPLATE =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={key}";
+    private static final String GEMINI_URL_PREFIX = "https://generativelanguage.googleapis.com/v1beta/models/";
+    private static final String PRIMARY_MODEL = "gemini-3.5-flash-lite";
+    private static final List<String> FALLBACK_MODELS = List.of("gemini-2.5-flash", "gemini-2.0-flash");
+    private static final long RETRY_DELAY_MILLIS = 800;
 
     private final ObjectMapper mapper;
-    private final RestClient restClient = RestClient.create();
+    private final RestClient restClient;
 
     @Value("${GEMINI_API_KEY:}")
     private String geminiApiKey;
 
+    @Autowired
     public BatteryAiService(ObjectMapper mapper) {
+        this(mapper, RestClient.create());
+    }
+
+    BatteryAiService(ObjectMapper mapper, RestClient restClient) {
         this.mapper = mapper;
+        this.restClient = restClient;
     }
 
     public Map<String, Object> categorize(MultipartFile photo, String description, String deviceHint,
@@ -52,17 +61,19 @@ public class BatteryAiService {
             if (photo == null || photo.isEmpty()) {
                 throw new IllegalArgumentException("Gemini Vision requires an uploaded battery photo");
             }
-            Map<String, Object> result = geminiCategorize(photo);
-            log.info("Battery categorization mode: Gemini Vision ({})", result.get("batteryType"));
-            return result;
+            GeminiCategorization result = geminiCategorize(photo);
+            log.info("Battery categorization mode: Gemini Vision model={} batteryType={}",
+                result.model(), result.result().get("batteryType"));
+            return result.result();
         } catch (Exception exception) {
+            if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
             log.warn("Battery categorization mode: rule-based fallback (Gemini Vision failed: {})",
                 exception.getClass().getSimpleName());
             return ruleBased(description, deviceHint, condition);
         }
     }
 
-    private Map<String, Object> geminiCategorize(MultipartFile photo) throws IOException {
+    private GeminiCategorization geminiCategorize(MultipartFile photo) throws IOException, InterruptedException {
         String mimeType = photo.getContentType();
         if (!StringUtils.hasText(mimeType) || !mimeType.toLowerCase(Locale.ROOT).startsWith("image/")) {
             throw new IllegalArgumentException("Uploaded battery photo must be an image");
@@ -91,24 +102,8 @@ public class BatteryAiService {
             "contents", List.of(Map.of("parts", parts)),
             "generationConfig", Map.of("responseMimeType", "application/json", "temperature", 0.1));
 
-        String response;
-        try {
-            response = restClient.post()
-                .uri(GEMINI_URL_TEMPLATE, geminiApiKey)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(request)
-                .retrieve()
-                .body(String.class);
-        } catch (RestClientResponseException exception) {
-            String responseBody = exception.getResponseBodyAsString();
-            if (StringUtils.hasText(geminiApiKey)) responseBody = responseBody.replace(geminiApiKey, "[REDACTED]");
-            log.error("Gemini Vision returned a non-success response: url={} status={} responseBody={}",
-                GEMINI_URL_TEMPLATE.replace("{key}", "[REDACTED]"),
-                exception.getStatusCode().value(),
-                responseBody);
-            throw exception;
-        }
-        JsonNode answer = readAnswer(response);
+        GeminiResponse response = generateContentWithFallback(request);
+        JsonNode answer = readAnswer(response.body());
 
         BatteryType type = requiredEnum(BatteryType.class, answer.path("batteryType").asText());
         BatteryCondition condition = requiredEnum(BatteryCondition.class, answer.path("condition").asText());
@@ -128,7 +123,7 @@ public class BatteryAiService {
             ? List.of("LI_ION", "LEAD_ACID", "NIMH", "ALKALINE", "BUTTON_CELL")
             : List.of(type.name());
 
-        return Map.ofEntries(
+        Map<String, Object> result = Map.ofEntries(
             Map.entry("batteryType", type),
             Map.entry("condition", condition),
             Map.entry("hazardLevel", hazard),
@@ -138,7 +133,65 @@ public class BatteryAiService {
             Map.entry("estimatedRecoverySummary", recoverySummary),
             Map.entry("recommendedCenterTypes", recommendedTypes),
             Map.entry("analysisMode", "GEMINI_VISION"));
+        return new GeminiCategorization(response.model(), result);
     }
+
+    private GeminiResponse generateContentWithFallback(Map<String, Object> request) throws InterruptedException {
+        try {
+            return new GeminiResponse(PRIMARY_MODEL, generateContent(request, PRIMARY_MODEL));
+        } catch (RestClientResponseException exception) {
+            if (!isRetryable(exception)) throw exception;
+
+            RestClientResponseException lastFailure = exception;
+            String failedModel = PRIMARY_MODEL;
+            for (String fallbackModel : FALLBACK_MODELS) {
+                log.warn("Gemini Vision model={} returned status {}; retrying with model={}",
+                    failedModel, lastFailure.getStatusCode().value(), fallbackModel);
+                Thread.sleep(RETRY_DELAY_MILLIS);
+                try {
+                    return new GeminiResponse(fallbackModel, generateContent(request, fallbackModel));
+                } catch (RestClientResponseException fallbackException) {
+                    if (!isRetryable(fallbackException)) throw fallbackException;
+                    lastFailure = fallbackException;
+                    failedModel = fallbackModel;
+                }
+            }
+            throw lastFailure;
+        }
+    }
+
+    private String generateContent(Map<String, Object> request, String model) {
+        String urlTemplate = geminiUrlTemplate(model);
+        try {
+            return restClient.post()
+                .uri(urlTemplate, geminiApiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .retrieve()
+                .body(String.class);
+        } catch (RestClientResponseException exception) {
+            String responseBody = exception.getResponseBodyAsString();
+            if (StringUtils.hasText(geminiApiKey)) responseBody = responseBody.replace(geminiApiKey, "[REDACTED]");
+            log.error("Gemini Vision returned a non-success response: url={} status={} responseBody={}",
+                urlTemplate.replace("{key}", "[REDACTED]"),
+                exception.getStatusCode().value(),
+                responseBody);
+            throw exception;
+        }
+    }
+
+    private String geminiUrlTemplate(String model) {
+        return GEMINI_URL_PREFIX + model + ":generateContent?key={key}";
+    }
+
+    private boolean isRetryable(RestClientResponseException exception) {
+        int status = exception.getStatusCode().value();
+        return status == 429 || status == 503;
+    }
+
+    private record GeminiResponse(String model, String body) {}
+
+    private record GeminiCategorization(String model, Map<String, Object> result) {}
 
     private JsonNode readAnswer(String response) throws IOException {
         if (!StringUtils.hasText(response)) throw new IllegalArgumentException("Gemini returned an empty response");

@@ -9,7 +9,7 @@ VoltCycle is a battery waste collection and recycling management app built with 
 3. Run `mvnw.cmd clean verify`, then `mvnw.cmd spring-boot:run`.
 4. Open `http://localhost:8080`. Hibernate creates/updates tables and the startup seeder creates demo accounts, five collection centers, and eight sample submissions.
 
-Configure database settings with `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`. Uploads are stored in `uploads/` by default; set `UPLOAD_DIR` to change this. The public scanner starts as soon as a photo is selected and fills in the submission estimate and matching facilities. Set `GEMINI_API_KEY` to enable Gemini 2.5 Flash photo analysis; without a key, the scanner uses the logged rule-based fallback.
+Configure database settings with `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD`; the legacy `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` aliases are also supported. Local defaults connect to `voltcycle` on localhost with the MySQL `root` account and an empty password. Uploads are stored in `uploads/` by default; set `UPLOAD_DIR` to change this. The public scanner starts as soon as a photo is selected and fills in the submission estimate and matching facilities. Set `GEMINI_API_KEY` to enable Gemini Vision analysis (primary model with automatic fallback); without a key, the scanner uses the logged rule-based fallback.
 
 ## Demo sign-in
 

@@ -1,13 +1,45 @@
 (() => {
-  document.addEventListener("voltcycle:submission-created", () => {
-    if (typeof confetti === "function") {
-      confetti({
-        particleCount: 100,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ["#16a34a", "#22c55e", "#102a1d", "#eab308"]
-      });
+  let latestSubmittedBooking;
+  const celebration = document.querySelector("#submission-celebration");
+  const celebrationCode = document.querySelector("#celebration-tracking-code");
+
+  document.addEventListener("voltcycle:submission-created", event => {
+    latestSubmittedBooking = event.detail;
+    if (celebration && latestSubmittedBooking?.trackingCode) {
+      celebrationCode.textContent = latestSubmittedBooking.trackingCode;
+      celebration.classList.remove("hidden", "celebration-visible");
+      void celebration.offsetWidth;
+      celebration.classList.add("celebration-visible");
     }
+
+    if (typeof confetti === "function") {
+      const animationEnd = Date.now() + 2500;
+      const colors = ["#C6FF34", "#7F5AED", "#FFFFFF"];
+      const shower = () => {
+        const remaining = animationEnd - Date.now();
+        if (remaining <= 0) return;
+        confetti({
+          particleCount: Math.ceil(14 * remaining / 2500),
+          angle: 90,
+          spread: 55,
+          startVelocity: 12,
+          gravity: 0.8,
+          ticks: 110,
+          origin: { x: Math.random(), y: 0 },
+          colors,
+          zIndex: 1000
+        });
+        requestAnimationFrame(shower);
+      };
+      shower();
+    }
+  });
+
+  document.querySelector("#track-now-button")?.addEventListener("click", () => {
+    if (!latestSubmittedBooking?.trackingCode) return;
+    document.querySelector("#tracking-code").value = latestSubmittedBooking.trackingCode;
+    document.querySelector('.section-switcher [data-section="track"]')?.click();
+    requestAnimationFrame(() => document.querySelector("#track-form")?.requestSubmit());
   });
 
   const photoInput = document.querySelector("#scan-photo");
@@ -94,11 +126,24 @@
   const result = document.querySelector("#tracking-result");
   const message = document.querySelector("#track-message");
   const qrFile = document.querySelector("#tracking-qr-file");
+  const toastContainer = document.querySelector("#toast-container");
   let walletRequestSequence = 0;
 
   function setMessage(text, success = false) {
     message.textContent = text;
     message.classList.toggle("success-message", success);
+  }
+
+  function showToast(text) {
+    if (!toastContainer) return;
+    const toast = document.createElement("div");
+    toast.className = "toast";
+    toast.textContent = text;
+    toastContainer.append(toast);
+    setTimeout(() => {
+      toast.classList.add("toast-leaving");
+      setTimeout(() => toast.remove(), 220);
+    }, 2200);
   }
 
   function trackingCard(item) {
@@ -113,14 +158,16 @@
       RECYCLED: reassigned ? 4 : 3
     };
     const currentStep = progressByStatus[item.status] ?? 0;
-    const steps = statuses.map((status, index) =>
-      `<span class="status-step ${index <= currentStep ? "done" : ""}">${status.replaceAll("_", " ")}</span>`
-    ).join("");
+    const steps = statuses.map((status, index) => {
+      const isCurrent = status === item.status;
+      const pulse = isCurrent && ["SUBMITTED", "RECYCLED"].includes(status) ? "status-pulse" : "";
+      return `<span class="status-step ${index <= currentStep ? "done" : ""} ${isCurrent ? "current" : ""} ${pulse}">${status.replaceAll("_", " ")}</span>`;
+    }).join("");
     const recycled = item.status === "RECYCLED";
     const points = recycled ? Number(item.pointsEarned) || 50 : 0;
     return `<div class="tracking-results-grid">
       <article class="tracking-card">
-        <header class="tracking-card-header"><span class="tag">COLLECTION UPDATE</span><div class="tracking-card-actions"><span class="points-pill ${recycled ? "earned" : ""}">✦ ${recycled ? `+${points} pts` : "Pending pts"}</span><button class="copy-code-button" type="button" data-copy-tracking="${escapeHtml(item.trackingCode)}">Copy T.Code</button></div></header>
+        <header class="tracking-card-header"><span class="tag">DIGITAL RECYCLING PASSPORT</span><div class="tracking-card-actions"><span class="points-pill ${recycled ? "earned" : ""}">✦ ${recycled ? `+${points} pts` : "Pending pts"}</span><button class="copy-code-button" type="button" data-copy-tracking="${escapeHtml(item.trackingCode)}">Copy T.Code</button></div></header>
         <h3 class="tracking-code">${escapeHtml(item.trackingCode)}</h3>
         <p class="tracking-summary">${escapeHtml(prettyType(item.batteryType))} · ${escapeHtml(item.condition)} · ${item.quantity} unit(s) · ${Number(item.estimatedWeightKg).toFixed(2)} kg estimated</p>
         <div class="status-line">${steps}</div>
@@ -266,9 +313,7 @@
       const text = copyButton.dataset.copyTracking || copyButton.dataset.copyCoupon;
       try {
         await copyToClipboard(text);
-        const label = copyButton.textContent;
-        copyButton.textContent = "Copied!";
-        setTimeout(() => { copyButton.textContent = label; }, 1400);
+        showToast(copyButton.dataset.copyCoupon ? "Coupon Copied!" : "Copied!");
       } catch (error) {
         setMessage(`Could not copy to clipboard: ${error.message}`);
       }
@@ -288,6 +333,7 @@
       link.href = imageUrl;
       link.download = `VoltCycle-${codeInput.value.trim().toUpperCase()}.png`;
       link.click();
+      showToast("QR Downloaded!");
     }
   });
 

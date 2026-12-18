@@ -4,3 +4,5 @@ target/
 .env
 uploads/
 *.log
+src/main/resources/static/backup-light-theme/
+!src/main/resources/static/media/voltcycle-hero.mp4

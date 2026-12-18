@@ -58,19 +58,6 @@ function initDrawer() {
     setSection(link.dataset.jump);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }));
-  $$(".theme-toggle").forEach(button => {
-    const setThemeLabel = () => {
-      const label = button.querySelector("span");
-      if (label) label.textContent = document.body.classList.contains("dark") ? "Light mode" : "Dark mode";
-    };
-    button.addEventListener("click", () => {
-      document.body.classList.toggle("dark");
-      localStorage.setItem("voltcycle-theme", document.body.classList.contains("dark") ? "dark" : "light");
-      setThemeLabel();
-    });
-    setThemeLabel();
-  });
-  if (localStorage.getItem("voltcycle-theme") === "dark") document.body.classList.add("dark");
   $$("[data-signout]").forEach(button => button.addEventListener("click", async () => {
     try {
       await api("/api/auth/logout", { method: "POST" });
@@ -179,12 +166,10 @@ function initPublic() {
     showMessage(message, "Submitting your collection request…");
     try {
       const created = await api("/api/public/submissions", { method: "POST", body: new FormData(form) });
-      document.dispatchEvent(new Event("voltcycle:submission-created"));
+      document.dispatchEvent(new CustomEvent("voltcycle:submission-created", { detail: created }));
       showMessage(message, `Request received. Your tracking code is ${created.trackingCode}.`, true);
       form.reset();
       $("#tracking-code").value = created.trackingCode;
-      setSection("track");
-      window.VoltCycle.showTrackingResult?.(created);
     } catch (error) {
       showMessage(message, error.message);
     }
@@ -285,13 +270,6 @@ function initAdmin() {
       await loadAdmin();
     } catch (error) { alert(error.message); }
   });
-  $("#generate-qr")?.addEventListener("click", () => {
-    const center = publicCenters.find(item => item.id === Number($("#qr-center").value));
-    if (!center || !window.QRCode) return;
-    $("#qr-code").innerHTML = "";
-    $("#qr-center-name").textContent = center.centerName;
-    new QRCode($("#qr-code"), { text: `${location.origin}/index.html?centerId=${center.id}#schedule`, width: 140, height: 140, colorDark: "#173a28", colorLight: "#ffffff" });
-  });
   loadAdmin().catch(error => {
     console.error("Could not load admin dashboard:", error);
     if (error.message.includes("401") || error.message.includes("403")) location.replace("/login.html");
@@ -312,8 +290,6 @@ async function loadAdmin() {
   renderCharts(data.categoryDistribution, data.materialsRecoveredKg, data.submissions);
   renderCenterCards(data.centers);
   renderCollectors(data.collectors);
-  const select = $("#qr-center");
-  if (select) select.innerHTML = data.centers.map(c => `<option value="${c.id}">${escapeHtml(c.centerName)}</option>`).join("");
   $("#admin-time").textContent = new Date().toLocaleString();
 }
 
@@ -337,23 +313,25 @@ function renderCenterCards(centers) {
 }
 
 function renderCharts(categories, materials, submissions) {
+  const axisColor = getComputedStyle(document.body).getPropertyValue("--muted").trim() || "#9CA3AF";
+  const gridColor = getComputedStyle(document.body).getPropertyValue("--line").trim() || "#ffffff14";
   if (window.Chart && $("#category-chart")) {
     categoryChart?.destroy();
     categoryChart = new Chart($("#category-chart"), {
       type: "doughnut",
-      data: { labels: Object.keys(categories), datasets: [{ data: Object.values(categories), backgroundColor: ["#83b678", "#3c7052", "#bddc8b", "#e7bb67", "#7694ae", "#c5cec1"], borderWidth: 0 }] },
-      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom", labels: { color: getComputedStyle(document.body).getPropertyValue("--muted"), usePointStyle: true, padding: 18 } } }, cutout: "67%" }
+      data: { labels: Object.keys(categories), datasets: [{ data: Object.values(categories), backgroundColor: ["#C6FF34", "#7F5AED", "#A78BFA", "#D9F99D", "#5B4694", "#E9E7F5"], borderWidth: 0 }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom", labels: { color: axisColor, usePointStyle: true, padding: 18, font: { family: "Plus Jakarta Sans" } } } }, cutout: "67%" }
     });
   }
   if (window.Chart && $("#impact-chart")) {
     impactChart?.destroy();
     impactChart = new Chart($("#impact-chart"), {
       type: "bar",
-      data: { labels: Object.keys(materials), datasets: [{ label: "Recovered kg", data: Object.values(materials), backgroundColor: "#83b678", borderRadius: 5 }] },
-      options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: "#758078" }, grid: { display: false } }, y: { beginAtZero: true, ticks: { color: "#758078" }, grid: { color: "#dfe6de" } } } }
+      data: { labels: Object.keys(materials), datasets: [{ label: "Recovered kg", data: Object.values(materials), backgroundColor: "#C6FF34", borderRadius: 8 }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: axisColor, font: { family: "Plus Jakarta Sans" } }, grid: { display: false } }, y: { beginAtZero: true, ticks: { color: axisColor, font: { family: "Plus Jakarta Sans" } }, grid: { color: gridColor } } } }
     });
   }
-  const counts = Object.fromEntries(["SUBMITTED", "ASSIGNED", "PICKED_UP", "PENDING_VERIFICATION", "RECYCLED"].map(status => [status, submissions.filter(item => item.status === status).length]));
+  const counts = Object.fromEntries(["SUBMITTED", "ASSIGNED", "REASSIGNED", "PICKED_UP", "PENDING_VERIFICATION", "RECYCLED"].map(status => [status, submissions.filter(item => item.status === status).length]));
   const max = Math.max(1, ...Object.values(counts));
   const breakdown = $("#status-breakdown");
   if (breakdown) breakdown.innerHTML = Object.entries(counts).map(([status, count]) => `<div class="status-row"><span>${status.replaceAll("_", " ")}</span><div class="status-track"><i style="width:${count / max * 100}%"></i></div><b>${count}</b></div>`).join("");

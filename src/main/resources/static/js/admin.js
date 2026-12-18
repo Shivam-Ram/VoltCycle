@@ -1,4 +1,21 @@
 (() => {
+  function updateGreeting() {
+    const greeting = document.querySelector("#adminGreeting");
+    if (!greeting) return;
+    const hour = new Date().getHours();
+    const salutation = hour >= 5 && hour < 12
+      ? "Good morning"
+      : hour >= 12 && hour < 17
+        ? "Good afternoon"
+        : hour >= 17 && hour < 21
+          ? "Good evening"
+          : "Good night";
+    greeting.innerHTML = `${salutation}, <span class="accent">team.</span>`;
+  }
+
+  updateGreeting();
+  setInterval(updateGreeting, 60000);
+
   const table = document.querySelector("#submission-table");
   const hubFilter = document.querySelector("#hub-filter");
   if (!table || !hubFilter) return;
