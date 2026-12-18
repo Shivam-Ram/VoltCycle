@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f8f3"><title>VoltCycle — Give batteries a better life</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    .scan-preview{display:grid;grid-template-columns:110px 1fr;gap:14px;align-items:center;border:1px solid var(--line);border-radius:11px;padding:10px;background:var(--surface)}
+    .scan-preview>img{width:110px;height:95px;object-fit:cover;border-radius:7px;background:var(--surface-soft)}
+    .scan-progress{display:flex;align-items:center;gap:10px;font-size:12px}
+    .scan-spinner{width:18px;height:18px;border:2px solid var(--line);border-top-color:#6d9d63;border-radius:50%;animation:scan-spin .8s linear infinite}
+    .scan-check,.scan-error{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:#e4f1de;color:#427746;font-weight:700}
+    .scan-error{background:#fae8e4;color:#a33e34}
+    .is-scanning{color:var(--muted)}
+    @keyframes scan-spin{to{transform:rotate(360deg)}}
+    .manual-scan-details{border-top:1px solid var(--line);padding-top:12px}
+    .manual-scan-details summary{cursor:pointer;color:var(--muted);font-size:11px;font-weight:600}
+    .manual-scan-fields{display:grid;gap:12px;padding-top:13px}
+    .scan-result{gap:10px}
+    .scan-result-heading{display:grid;justify-items:start;gap:7px}
+    .scan-result-heading>strong{font:700 19px Manrope,sans-serif}
+    .scan-result>p{margin:0;color:var(--muted);font-size:11px;line-height:1.55}
+    .scan-result>p strong{display:block;color:var(--ink);margin-bottom:3px}
+    #estimated-weight[readonly]{background:var(--surface-soft)}
+    .track-form{display:block;max-width:100%}
+    .tracking-result{max-width:100%;margin-top:18px}
+    .tracking-input-bar{display:flex;align-items:end;gap:12px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 28px #162b1710}
+    .tracking-code-entry{flex:1;min-width:190px}
+    .tracking-code-entry .field-label{margin:0}
+    .tracking-bar-actions{display:flex;align-items:center;gap:7px}
+    .tracking-tool-button{height:42px;padding:0 11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);font:600 11px "DM Sans",sans-serif;white-space:nowrap;cursor:pointer}
+    .tracking-tool-button:hover{background:var(--surface-soft)}
+    .tracking-bar-actions>.button{height:42px;padding:0 15px;white-space:nowrap}
+    .tracking-results-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(230px,.65fr);gap:14px;margin-top:16px}
+    .tracking-card,.qr-pass-card,.wallet-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 10px 28px #162b1710}
+    .tracking-card-header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+    .tracking-card-actions{display:flex;align-items:center;gap:7px}
+    .points-pill,.level-pill{display:inline-flex;align-items:center;border-radius:999px;padding:6px 10px;background:#e6f4e8;color:#23613b;font-size:10px;font-weight:700;white-space:nowrap}
+    .points-pill.earned{box-shadow:0 0 0 3px #69c27a2b,0 0 15px #69c27a58}
+    .copy-code-button,.copy-coupon-button{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:7px 9px;font:600 10px "DM Sans",sans-serif;cursor:pointer}
+    .tracking-card>.tracking-code{margin:12px 0 6px;font:800 21px Manrope,sans-serif;letter-spacing:.3px;color:#102a1d}
+    .tracking-summary{margin:0;color:var(--muted);font-size:12px;line-height:1.7}
+    .tracking-detail{font-size:12px;line-height:1.6;color:var(--muted)}
+    .tracking-detail strong{color:var(--ink)}
+    .tracking-card .status-line{display:flex;flex-wrap:wrap;gap:6px;margin:17px 0}
+    .tracking-card .status-step{border-radius:999px;background:var(--surface-soft);color:var(--muted);padding:6px 9px;font-size:9px;font-weight:700}
+    .tracking-card .status-step.done{background:#e6f4e8;color:#23613b}
+    .qr-pass-card{display:flex;flex-direction:column;align-items:center;text-align:center}
+    .qr-pass-card h3,.wallet-card h3{margin:0;font:700 16px Manrope,sans-serif;color:var(--ink)}
+    .qr-pass-card>p,.wallet-card>p{margin:6px 0 13px;color:var(--muted);font-size:11px;line-height:1.5}
+    .tracking-qr{width:176px;height:176px;margin:4px auto 13px;display:grid;place-items:center;background:white;border:1px solid var(--line);border-radius:10px}
+    .tracking-qr img,.tracking-qr canvas{max-width:160px;max-height:160px}
+    .qr-pass-card .button{width:100%;justify-content:center}
+    .wallet-card{grid-column:1/-1}
+    .wallet-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+    .wallet-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:13px 0}
+    .wallet-metric{border-radius:10px;background:var(--surface-soft);padding:12px}
+    .wallet-metric strong{display:block;font:800 22px Manrope,sans-serif;color:#102a1d}
+    .wallet-metric span{font-size:10px;color:var(--muted)}
+    .wallet-lookup{display:flex;gap:8px;align-items:end;max-width:520px;margin:12px 0}
+    .wallet-lookup label{flex:1}
+    .wallet-lookup .button{height:41px;white-space:nowrap}
+    .wallet-progress-head{display:flex;justify-content:space-between;gap:12px;font-size:10px;color:var(--muted);margin:13px 0 6px}
+    .wallet-progress{height:9px;border-radius:99px;background:var(--surface-soft);overflow:hidden}
+    .wallet-progress>span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#65a76e,#2c7d48);transition:width .35s ease}
+    .coupon-card,.coupon-locked{margin-top:13px;border:1px solid #dcebdd;border-radius:11px;padding:13px;background:#f4faf2}
+    .coupon-card{display:flex;justify-content:space-between;align-items:center;gap:12px}
+    .coupon-card strong{display:block;color:#1c6137;font:800 17px Manrope,sans-serif}
+    .coupon-card code{font-size:12px;font-weight:700;color:#102a1d}
+    .coupon-locked{font-size:11px;line-height:1.7;color:var(--muted)}
+    .wallet-message{min-height:16px;margin:6px 0 0;color:var(--muted);font-size:11px}
+    body.dark .tracking-card>.tracking-code,body.dark .wallet-metric strong{color:#c3e6b8}
+    body.dark .coupon-card,body.dark .coupon-locked{background:#1d3324;border-color:#38533d}
+    body.dark .coupon-card strong,body.dark .coupon-card code{color:#c3e6b8}
+    @media(max-width:760px){.tracking-results-grid{grid-template-columns:1fr}.wallet-card{grid-column:auto}}
+    @media(max-width:600px){.tracking-input-bar{align-items:stretch;flex-direction:column}.tracking-bar-actions{display:grid;grid-template-columns:1fr 1fr}.tracking-bar-actions>.button{grid-column:1/-1}.tracking-tool-button{padding:0 7px}.tracking-card,.qr-pass-card,.wallet-card{padding:16px}.wallet-lookup{align-items:stretch;flex-direction:column}.wallet-lookup .button{width:100%}.coupon-card{align-items:flex-start;flex-direction:column}}
+  </style>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/">VoltCycle<span class="brand-dot">.</span></a><button class="menu-button" aria-label="Open menu" aria-expanded="false">☰</button></header>
+  <div class="drawer-scrim"></div><aside class="drawer" aria-label="Main menu">
+    <div class="drawer-head"><span class="brand">VoltCycle<span class="brand-dot">.</span></span><button class="drawer-close" aria-label="Close menu">×</button></div>
+    <p class="eyebrow">YOUR SPACE</p><nav class="drawer-nav">
+      <button data-section="scanner" class="nav-item active">01 <span>Battery scanner</span></button>
+      <button data-section="facilities" class="nav-item">02 <span>Find a facility</span></button>
+      <button data-section="schedule" class="nav-item">03 <span>Schedule a collection</span></button>
+      <button data-section="track" class="nav-item">04 <span>Track a battery</span></button>
+    </nav>
+    <div class="drawer-bottom"><button class="theme-toggle">◐ <span>Dark mode</span></button><a class="drawer-link" href="/login.html" data-auth-link>↗ <span>Sign in</span></a><a class="drawer-link" href="/" data-public-link>⌂ <span>Public portal</span></a><a class="drawer-link hidden" href="/admin.html" data-dashboard-link>↗ <span>Back to dashboard</span></a><button class="drawer-link signout hidden" data-signout>↗ <span>Sign out</span></button><span class="drawer-user"></span></div>
+  </aside>
+  <main class="page-shell">
+    <section class="intro-row"><div><p class="eyebrow">A CIRCULAR FUTURE STARTS HERE</p><h1>Small batteries.<br><span>Big second lives.</span></h1><p class="lead">A safer, smarter way to return used batteries to the materials they came from.</p></div><div class="intro-stats"><span class="stat-spark">↗</span><strong>Responsible by design</strong><small>Every battery, handled with care.</small></div></section>
+    <div class="section-switcher"><button class="pill active" data-section="scanner">01&nbsp; Scan</button><button class="pill" data-section="facilities">02&nbsp; Find a facility</button><button class="pill" data-section="schedule">03&nbsp; Arrange collection</button><button class="pill" data-section="track">04&nbsp; Track</button></div>
+    <section id="scanner" class="content-section active">
+      <div class="section-heading"><div><p class="eyebrow">KNOW BEFORE YOU GO</p><h2>What kind of battery is it?</h2></div><span class="section-index">01 / 04</span></div>
+      <div class="scanner-grid">
+        <div id="scan-form" class="card scan-card">
+          <label class="upload-area" for="scan-photo"><span class="upload-icon">↑</span><strong>Take a photo or choose an image</strong><span>Choose a clear battery photo for an instant safety assessment.</span><input id="scan-photo" name="photo" type="file" accept="image/*" capture="environment"></label>
+          <div id="scan-preview" class="scan-preview hidden" aria-live="polite"><img id="scan-preview-image" alt="Selected battery preview"><div id="scan-progress" class="scan-progress"><span class="scan-spinner"></span><strong>Scanning battery...</strong></div></div>
+          <details class="manual-scan-details"><summary>Edit details manually (optional)</summary><div class="manual-scan-fields"><label class="field-label" for="device-hint">What was it used in?<span>Optional</span></label><input id="device-hint" name="deviceHint" class="text-field" placeholder="e.g. laptop, EV, AA, car"><label class="field-label" for="battery-condition">Battery condition</label><select class="text-field" id="battery-condition" name="condition"><option value="INTACT">Intact</option><option value="SWOLLEN">Swollen</option><option value="LEAKING">Leaking</option><option value="DAMAGED">Damaged</option></select></div></details>
+          <div id="scan-result" class="scan-result hidden" aria-live="polite"></div>
+        </div>
+        <aside class="safety-card"><div class="safety-top"><span class="safety-icon">✳</span><span class="tag tag-light">SAFE HANDLING GUIDE</span></div><h3>Safety comes first.</h3><p>Never put batteries in household waste or curbside recycling. Tape exposed terminals and keep them cool and dry.</p><div class="safety-divider"></div><div class="safety-alert"><span>!</span><p><strong>Swollen or leaking?</strong><br>Do not crush or puncture. Isolate in a non-flammable container away from heat and contact a collection team.</p></div><a class="text-link" href="#schedule" data-jump="schedule">Arrange a safe pickup <span>↗</span></a></aside>
+      </div>
+    </section>
+    <section id="facilities" class="content-section">
+      <div class="section-heading"><div><p class="eyebrow">AUTHORIZED, NEARBY, VERIFIED</p><h2>Find your drop-off point.</h2></div><span class="section-index">02 / 04</span></div>
+      <div class="filter-row"><p>Five authorized facilities across the Mumbai region.</p><select id="center-filter" class="text-field compact"><option value="">All battery types</option><option>LI_ION</option><option>LEAD_ACID</option><option>NIMH</option><option>ALKALINE</option><option>BUTTON_CELL</option></select></div>
+      <div class="facility-layout"><div id="center-list" class="center-list"></div><div id="facility-map" class="map-panel" aria-label="Collection facility map"></div></div>
+    </section>
+    <section id="schedule" class="content-section">
+      <div class="section-heading"><div><p class="eyebrow">WE'LL TAKE IT FROM HERE</p><h2>Plan a safe return.</h2></div><span class="section-index">03 / 04</span></div>
+      <div class="form-layout"><div class="card"><form id="submission-form" class="form-grid" enctype="multipart/form-data">
+        <label class="field-label">Your name<input class="text-field" name="consumerName" required placeholder="Name"></label><label class="field-label">Phone number<input class="text-field" name="consumerPhone" type="tel" placeholder="+91"></label>
+        <label class="field-label">Battery type<select class="text-field" name="batteryType"><option>UNKNOWN</option><option>LI_ION</option><option>LEAD_ACID</option><option>NIMH</option><option>ALKALINE</option><option>BUTTON_CELL</option></select></label><label class="field-label">Condition<select class="text-field" name="condition"><option>INTACT</option><option>SWOLLEN</option><option>LEAKING</option><option>DAMAGED</option></select></label>
+        <label class="field-label">Estimated weight (kg)<input class="text-field" id="estimated-weight" name="estimatedWeightKg" type="number" step="0.01" min="0" readonly placeholder="Scan a battery to estimate"></label>
+        <label class="field-label">Quantity (optional)<input class="text-field" name="quantity" type="number" min="1" max="500" value="1"></label><label class="field-label">Return method<select class="text-field" name="disposalMethod"><option value="PICKUP_SCHEDULED">Schedule a pickup</option><option value="DROP_OFF">Drop off at a center</option></select></label>
+        <label class="field-label span-two">Pickup address<input class="text-field" name="pickupAddress" placeholder="Street, area, city"></label><label class="field-label">Preferred date<input class="text-field" name="preferredDate" type="date"></label><label class="field-label">Choose a center<select class="text-field" name="centerId" id="submission-center"><option value="">Recommend a nearby center</option></select></label>
+        <label class="field-label span-two">Battery photo <input class="text-field file-field" name="photo" type="file" accept="image/*" capture="environment"></label>
+        <button class="button button-dark span-two" type="submit">Create collection request <span>↗</span></button><p class="form-message span-two" aria-live="polite"></p>
+      </form></div><aside class="form-aside"><span class="tag">FREE, ALWAYS</span><h3>Give materials another cycle.</h3><p>Our authorized collection partners ensure hazardous waste is managed responsibly and recoverable materials are reclaimed.</p><div class="aside-note">After submitting, save your <strong>BAT-XXXXXX</strong> tracking code.</div></aside></div>
+    </section>
+    <section id="track" class="content-section">
+      <div class="section-heading"><div><p class="eyebrow">EVERY STEP, IN THE LOOP</p><h2>Follow its second life.</h2></div><span class="section-index">04 / 04</span></div>
+      <form id="track-form" class="track-form"><div class="tracking-input-bar"><div class="tracking-code-entry"><label class="field-label" for="tracking-code">Your tracking code</label><input id="tracking-code" class="text-field" placeholder="BAT-104827" pattern="BAT-[0-9]{6}" required></div><div class="tracking-bar-actions"><button class="tracking-tool-button" id="paste-tracking-code" type="button">▣ Paste Code</button><button class="tracking-tool-button" id="upload-tracking-qr" type="button">▧ Upload QR</button><input id="tracking-qr-file" type="file" accept="image/*" hidden><button class="button button-dark" type="submit">Track submission <span>↗</span></button></div></div><p id="track-message" class="form-message" aria-live="polite"></p></form><div id="tracking-result" class="tracking-result"></div>
+    </section>
+    <footer><a class="brand" href="/">VoltCycle<span class="brand-dot">.</span></a><span>Keep it in the loop. Keep it out of landfill.</span><span>PS07 · Responsible battery recovery</span></footer>
+  </main>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script><script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script><script src="/js/app.js"></script><script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script><script src="/js/public.js"></script>
+</body></html>
