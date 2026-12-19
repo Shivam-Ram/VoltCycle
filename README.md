@@ -11,6 +11,9 @@ VoltCycle is a battery waste collection and recycling management app built with 
 
 Configure database settings with `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD`; the legacy `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` aliases are also supported. Local defaults connect to `voltcycle` on localhost with the MySQL `root` account and an empty password. Uploads are stored in `uploads/` by default; set `UPLOAD_DIR` to change this. The public scanner starts as soon as a photo is selected and fills in the submission estimate and matching facilities. Set `GEMINI_API_KEY` to enable Gemini Vision analysis (primary model with automatic fallback); without a key, the scanner uses the logged rule-based fallback.
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-voltcycle.duckdns.org-84cc16?style=for-the-badge)](https://voltcycle.duckdns.org)
+
+
 ## Demo sign-in
 
 - Admin: `admin@voltcycle.local` / `AdminDemo123!`
